@@ -49,6 +49,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/products/**", "/api/categories/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/products/**", "/api/categories/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/products/**", "/api/categories/**").hasRole("ADMIN")
+                        // Admin-only management endpoints
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // All other endpoints require a valid authenticated user
                         .anyRequest().authenticated())
                 // Run our JWT filter before Spring's username/password filter

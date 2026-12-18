@@ -1,0 +1,189 @@
+package com.stylesphere.service.impl;
+
+import com.stylesphere.dto.OrderResponse;
+import com.stylesphere.dto.PlaceOrderRequest;
+import com.stylesphere.entity.CartItem;
+import com.stylesphere.entity.Order;
+import com.stylesphere.entity.OrderItem;
+import com.stylesphere.entity.OrderStatus;
+import com.stylesphere.entity.Product;
+import com.stylesphere.entity.User;
+import com.stylesphere.exception.ConflictException;
+import com.stylesphere.exception.ResourceNotFoundException;
+import com.stylesphere.repository.CartItemRepository;
+import com.stylesphere.repository.OrderRepository;
+import com.stylesphere.repository.ProductRepository;
+import com.stylesphere.repository.UserRepository;
+import com.stylesphere.service.OrderService;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Comparator;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Implements transactional order placement (with pessimistic product row locking),
+ * order history retrieval, customer cancellation with stock restoration, and admin status updates.
+ */
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class OrderServiceImpl implements OrderService {
+
+    private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
+
+    private final OrderRepository orderRepository;
+    private final CartItemRepository cartItemRepository;
+    private final ProductRepository productRepository;
+    private final UserRepository userRepository;
+
+    @Override
+    @Transactional
+    public OrderResponse placeOrder(String userEmail, PlaceOrderRequest request) {
+        User user = getUser(userEmail);
+        List<CartItem> cartItems = cartItemRepository.findByUserIdOrderByIdAsc(user.getId());
+
+        if (cartItems.isEmpty()) {
+            throw new ConflictException("Cannot place an order with an empty cart");
+        }
+
+        // Lock products in consistent ID order to prevent deadlocks across concurrent checkouts
+        List<CartItem> sortedCartItems = cartItems.stream()
+                .sorted(Comparator.comparing(item -> item.getProduct().getId()))
+                .toList();
+
+        Order order = new Order();
+        order.setUser(user);
+        order.setStatus(OrderStatus.PLACED);
+        order.setShippingAddress(request.shippingAddress().trim());
+        order.setPaymentMethod(request.paymentMethod());
+
+        BigDecimal totalAmount = BigDecimal.ZERO;
+
+        for (CartItem cartItem : sortedCartItems) {
+            Long productId = cartItem.getProduct().getId();
+            Product product = productRepository.findByIdForUpdate(productId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Product", productId));
+
+            int quantity = cartItem.getQuantity();
+            int available = product.getStock() != null ? product.getStock() : 0;
+            if (quantity > available) {
+                throw new ConflictException(
+                        "Insufficient stock for product '" + product.getName() + "'. Available: " + available);
+            }
+
+            product.setStock(available - quantity);
+            productRepository.save(product);
+
+            BigDecimal unitPrice = product.getPrice();
+            BigDecimal discount = product.getDiscount() != null ? product.getDiscount() : BigDecimal.ZERO;
+            BigDecimal lineTotal = computeLineTotal(unitPrice, discount, quantity);
+
+            OrderItem orderItem = new OrderItem();
+            orderItem.setProduct(product);
+            orderItem.setProductName(product.getName());
+            orderItem.setUnitPrice(unitPrice);
+            orderItem.setDiscount(discount);
+            orderItem.setQuantity(quantity);
+            orderItem.setLineTotal(lineTotal);
+
+            order.addItem(orderItem);
+            totalAmount = totalAmount.add(lineTotal);
+        }
+
+        order.setTotalAmount(totalAmount.setScale(2, RoundingMode.HALF_UP));
+
+        Order saved = orderRepository.saveAndFlush(order);
+        cartItemRepository.deleteByUserId(user.getId());
+        return OrderResponse.from(saved);
+    }
+
+    @Override
+    public List<OrderResponse> getMyOrders(String userEmail) {
+        User user = getUser(userEmail);
+        return orderRepository.findByUserIdOrderByCreatedAtDescIdDesc(user.getId()).stream()
+                .map(OrderResponse::from)
+                .toList();
+    }
+
+    @Override
+    public OrderResponse getMyOrder(String userEmail, Long orderId) {
+        User user = getUser(userEmail);
+        Order order = orderRepository.findByIdAndUserId(orderId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
+        return OrderResponse.from(order);
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse cancelOrder(String userEmail, Long orderId) {
+        User user = getUser(userEmail);
+        Order order = orderRepository.findByIdAndUserId(orderId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
+
+        if (order.getStatus() != OrderStatus.PLACED && order.getStatus() != OrderStatus.CONFIRMED) {
+            throw new ConflictException("Only PLACED or CONFIRMED orders can be cancelled");
+        }
+
+        restoreStock(order);
+        order.setStatus(OrderStatus.CANCELLED);
+        return OrderResponse.from(orderRepository.save(order));
+    }
+
+    @Override
+    public List<OrderResponse> getAllOrders() {
+        return orderRepository.findAllByOrderByCreatedAtDescIdDesc().stream()
+                .map(OrderResponse::from)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public OrderResponse updateOrderStatus(Long orderId, OrderStatus status) {
+        Order order = orderRepository.findWithDetailsById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
+
+        if (order.getStatus() == status) {
+            return OrderResponse.from(order);
+        }
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new ConflictException("Cancelled order status cannot be changed");
+        }
+        if (status == OrderStatus.CANCELLED) {
+            restoreStock(order);
+        }
+
+        order.setStatus(status);
+        return OrderResponse.from(orderRepository.save(order));
+    }
+
+    private void restoreStock(Order order) {
+        List<OrderItem> sortedItems = order.getItems().stream()
+                .sorted(Comparator.comparing(item -> item.getProduct().getId()))
+                .toList();
+
+        for (OrderItem item : sortedItems) {
+            Long productId = item.getProduct().getId();
+            Product product = productRepository.findByIdForUpdate(productId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Product", productId));
+            int currentStock = product.getStock() != null ? product.getStock() : 0;
+            product.setStock(currentStock + item.getQuantity());
+            productRepository.save(product);
+        }
+    }
+
+    private BigDecimal computeLineTotal(BigDecimal unitPrice, BigDecimal discount, int quantity) {
+        BigDecimal effectivePercent = ONE_HUNDRED.subtract(discount);
+        return unitPrice
+                .multiply(effectivePercent)
+                .multiply(BigDecimal.valueOf(quantity))
+                .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP);
+    }
+
+    private User getUser(String email) {
+        return userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + email));
+    }
+}
