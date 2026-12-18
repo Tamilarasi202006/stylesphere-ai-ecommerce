@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+
 // Handles HTTP requests under /api/categories.
 // It only translates between HTTP and the service; the rules live in the service.
 @RestController
