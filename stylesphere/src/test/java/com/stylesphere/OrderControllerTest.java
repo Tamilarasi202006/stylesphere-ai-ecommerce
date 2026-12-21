@@ -245,6 +245,7 @@ class OrderControllerTest {
                 new BigDecimal("180.00"),
                 "221B Baker Street, London",
                 PaymentMethod.COD,
+                null,
                 LocalDateTime.of(2026, 12, 18, 18, 30),
                 List.of(new OrderItemResponse(
                         10L,

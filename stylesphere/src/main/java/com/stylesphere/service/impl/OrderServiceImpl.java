@@ -6,12 +6,15 @@ import com.stylesphere.entity.CartItem;
 import com.stylesphere.entity.Order;
 import com.stylesphere.entity.OrderItem;
 import com.stylesphere.entity.OrderStatus;
+import com.stylesphere.entity.Payment;
+import com.stylesphere.entity.PaymentStatus;
 import com.stylesphere.entity.Product;
 import com.stylesphere.entity.User;
 import com.stylesphere.exception.ConflictException;
 import com.stylesphere.exception.ResourceNotFoundException;
 import com.stylesphere.repository.CartItemRepository;
 import com.stylesphere.repository.OrderRepository;
+import com.stylesphere.repository.PaymentRepository;
 import com.stylesphere.repository.ProductRepository;
 import com.stylesphere.repository.UserRepository;
 import com.stylesphere.service.OrderService;
@@ -38,6 +41,7 @@ public class OrderServiceImpl implements OrderService {
     private final CartItemRepository cartItemRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
+    private final PaymentRepository paymentRepository;
 
     @Override
     @Transactional
@@ -104,7 +108,7 @@ public class OrderServiceImpl implements OrderService {
     public List<OrderResponse> getMyOrders(String userEmail) {
         User user = getUser(userEmail);
         return orderRepository.findByUserIdOrderByCreatedAtDescIdDesc(user.getId()).stream()
-                .map(OrderResponse::from)
+                .map(this::toOrderResponse)
                 .toList();
     }
 
@@ -113,7 +117,7 @@ public class OrderServiceImpl implements OrderService {
         User user = getUser(userEmail);
         Order order = orderRepository.findByIdAndUserId(orderId, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
-        return OrderResponse.from(order);
+        return toOrderResponse(order);
     }
 
     @Override
@@ -128,14 +132,18 @@ public class OrderServiceImpl implements OrderService {
         }
 
         restoreStock(order);
+        PaymentStatus refundedStatus = refundPaidPaymentIfPresent(order.getId());
         order.setStatus(OrderStatus.CANCELLED);
-        return OrderResponse.from(orderRepository.save(order));
+        Order saved = orderRepository.save(order);
+        return refundedStatus != null
+                ? OrderResponse.from(saved, refundedStatus)
+                : toOrderResponse(saved);
     }
 
     @Override
     public List<OrderResponse> getAllOrders() {
         return orderRepository.findAllByOrderByCreatedAtDescIdDesc().stream()
-                .map(OrderResponse::from)
+                .map(this::toOrderResponse)
                 .toList();
     }
 
@@ -146,17 +154,41 @@ public class OrderServiceImpl implements OrderService {
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
 
         if (order.getStatus() == status) {
-            return OrderResponse.from(order);
+            return toOrderResponse(order);
         }
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new ConflictException("Cancelled order status cannot be changed");
         }
+        PaymentStatus refundedStatus = null;
         if (status == OrderStatus.CANCELLED) {
             restoreStock(order);
+            refundedStatus = refundPaidPaymentIfPresent(order.getId());
         }
 
         order.setStatus(status);
-        return OrderResponse.from(orderRepository.save(order));
+        Order saved = orderRepository.save(order);
+        return refundedStatus != null
+                ? OrderResponse.from(saved, refundedStatus)
+                : toOrderResponse(saved);
+    }
+
+    private PaymentStatus refundPaidPaymentIfPresent(Long orderId) {
+        return paymentRepository
+                .findTopByOrderIdAndStatusOrderByCreatedAtDescIdDesc(orderId, PaymentStatus.SUCCESS)
+                .map(payment -> {
+                    payment.setStatus(PaymentStatus.REFUNDED);
+                    paymentRepository.save(payment);
+                    return PaymentStatus.REFUNDED;
+                })
+                .orElse(null);
+    }
+
+    private OrderResponse toOrderResponse(Order order) {
+        PaymentStatus paymentStatus = paymentRepository
+                .findTopByOrderIdOrderByCreatedAtDescIdDesc(order.getId())
+                .map(Payment::getStatus)
+                .orElse(null);
+        return OrderResponse.from(order, paymentStatus);
     }
 
     private void restoreStock(Order order) {

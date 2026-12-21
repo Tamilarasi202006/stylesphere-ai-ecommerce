@@ -40,6 +40,12 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, e.getMessage(), request);
     }
 
+    /** 402: simulated payment attempt failed at the gateway. */
+    @ExceptionHandler(PaymentFailedException.class)
+    public ResponseEntity<ApiError> paymentRequired(PaymentFailedException e, HttpServletRequest request) {
+        return build(HttpStatus.PAYMENT_REQUIRED, e.getMessage(), request);
+    }
+
     /** 400: the request body failed @Valid checks; list each bad field. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiError> invalid(MethodArgumentNotValidException e, HttpServletRequest request) {

@@ -19,6 +19,7 @@ import com.stylesphere.entity.User;
 import com.stylesphere.exception.ConflictException;
 import com.stylesphere.repository.CartItemRepository;
 import com.stylesphere.repository.OrderRepository;
+import com.stylesphere.repository.PaymentRepository;
 import com.stylesphere.repository.ProductRepository;
 import com.stylesphere.repository.UserRepository;
 import com.stylesphere.service.impl.OrderServiceImpl;
@@ -50,6 +51,9 @@ class OrderServiceImplTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private PaymentRepository paymentRepository;
 
     @InjectMocks
     private OrderServiceImpl orderService;
