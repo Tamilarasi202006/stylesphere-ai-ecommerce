@@ -2,6 +2,7 @@ package com.stylesphere.repository;
 
 import com.stylesphere.entity.Product;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -25,4 +26,80 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Product p where p.id = :id")
     Optional<Product> findByIdForUpdate(@Param("id") Long id);
+
+    // Dynamic search & filters with eager category fetch to prevent N+1 queries
+    @EntityGraph(attributePaths = "category")
+    @Query(
+            value = """
+                    select p from Product p
+                    where (:q is null
+                           or lower(p.name) like lower(concat('%', :q, '%'))
+                           or lower(p.brand) like lower(concat('%', :q, '%')))
+                      and (:categoryId is null or p.category.id = :categoryId)
+                      and (:minPrice is null or p.price >= :minPrice)
+                      and (:maxPrice is null or p.price <= :maxPrice)
+                      and (:color is null or lower(p.color) = lower(:color))
+                      and (:productSize is null or lower(p.size) = lower(:productSize))
+                      and (:brand is null or lower(p.brand) = lower(:brand))
+                    """,
+            countQuery = """
+                    select count(p) from Product p
+                    where (:q is null
+                           or lower(p.name) like lower(concat('%', :q, '%'))
+                           or lower(p.brand) like lower(concat('%', :q, '%')))
+                      and (:categoryId is null or p.category.id = :categoryId)
+                      and (:minPrice is null or p.price >= :minPrice)
+                      and (:maxPrice is null or p.price <= :maxPrice)
+                      and (:color is null or lower(p.color) = lower(:color))
+                      and (:productSize is null or lower(p.size) = lower(:productSize))
+                      and (:brand is null or lower(p.brand) = lower(:brand))
+                    """)
+    Page<Product> searchProducts(
+            @Param("q") String q,
+            @Param("categoryId") Long categoryId,
+            @Param("minPrice") BigDecimal minPrice,
+            @Param("maxPrice") BigDecimal maxPrice,
+            @Param("color") String color,
+            @Param("productSize") String productSize,
+            @Param("brand") String brand,
+            Pageable pageable);
+
+    // Same filters sorted by average review rating descending; unreviewed products appear last
+    @EntityGraph(attributePaths = "category")
+    @Query(
+            value = """
+                    select p from Product p
+                    where (:q is null
+                           or lower(p.name) like lower(concat('%', :q, '%'))
+                           or lower(p.brand) like lower(concat('%', :q, '%')))
+                      and (:categoryId is null or p.category.id = :categoryId)
+                      and (:minPrice is null or p.price >= :minPrice)
+                      and (:maxPrice is null or p.price <= :maxPrice)
+                      and (:color is null or lower(p.color) = lower(:color))
+                      and (:productSize is null or lower(p.size) = lower(:productSize))
+                      and (:brand is null or lower(p.brand) = lower(:brand))
+                    order by coalesce((select avg(r.rating) from Review r where r.product = p), -1.0) desc,
+                             p.id desc
+                    """,
+            countQuery = """
+                    select count(p) from Product p
+                    where (:q is null
+                           or lower(p.name) like lower(concat('%', :q, '%'))
+                           or lower(p.brand) like lower(concat('%', :q, '%')))
+                      and (:categoryId is null or p.category.id = :categoryId)
+                      and (:minPrice is null or p.price >= :minPrice)
+                      and (:maxPrice is null or p.price <= :maxPrice)
+                      and (:color is null or lower(p.color) = lower(:color))
+                      and (:productSize is null or lower(p.size) = lower(:productSize))
+                      and (:brand is null or lower(p.brand) = lower(:brand))
+                    """)
+    Page<Product> searchProductsOrderByRatingDesc(
+            @Param("q") String q,
+            @Param("categoryId") Long categoryId,
+            @Param("minPrice") BigDecimal minPrice,
+            @Param("maxPrice") BigDecimal maxPrice,
+            @Param("color") String color,
+            @Param("productSize") String productSize,
+            @Param("brand") String brand,
+            Pageable pageable);
 }

@@ -3,9 +3,8 @@ package com.stylesphere.controller;
 import com.stylesphere.dto.*;
 import com.stylesphere.service.ProductService;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -16,9 +15,18 @@ public class ProductController {
     private final ProductService service;
 
     @GetMapping
-    public PageResponse<ProductResponse> all(@RequestParam(required = false) Long categoryId,
-            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
-        return service.findAll(categoryId, pageable);
+    public PageResponse<ProductResponse> all(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice,
+            @RequestParam(required = false) String color,
+            @RequestParam(required = false) String productSize,
+            @RequestParam(required = false) String brand,
+            @RequestParam(required = false, defaultValue = "newest") String sort,
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "10") int size) {
+        return service.search(q, categoryId, minPrice, maxPrice, color, productSize, brand, sort, page, size);
     }
 
     @GetMapping("/{id}")
