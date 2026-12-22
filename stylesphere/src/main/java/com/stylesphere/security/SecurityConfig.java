@@ -45,6 +45,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/**").permitAll()
                         // Public catalog read endpoints
                         .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**").permitAll()
+                        // Authenticated customers may submit product reviews (must precede admin POST /api/products/** rule)
+                        .requestMatchers(HttpMethod.POST, "/api/products/*/reviews").authenticated()
                         // Admin-only catalog mutations
                         .requestMatchers(HttpMethod.POST, "/api/products/**", "/api/categories/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/products/**", "/api/categories/**").hasRole("ADMIN")
