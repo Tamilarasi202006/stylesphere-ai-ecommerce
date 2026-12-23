@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -46,7 +47,7 @@ public class LocalStorageService implements StorageService {
             throw new IllegalArgumentException("Image file must not be empty");
         }
         if (file.getSize() > MAX_FILE_SIZE_BYTES) {
-            throw new IllegalArgumentException("Image file must not exceed 5 MB");
+            throw new MaxUploadSizeExceededException(MAX_FILE_SIZE_BYTES);
         }
 
         String contentType = file.getContentType();
@@ -91,6 +92,10 @@ public class LocalStorageService implements StorageService {
         }
 
         String relativePath = fileUrl.substring(LOCAL_URL_PREFIX.length());
+        if (relativePath.contains("\\") || relativePath.contains("..")) {
+            log.warn("Blocked unsafe path in deleteByUrl: {}", fileUrl);
+            return;
+        }
         Path targetFile = rootDir.resolve(relativePath).normalize();
         if (!targetFile.startsWith(rootDir)) {
             log.warn("Blocked attempt to delete path outside upload root: {}", fileUrl);

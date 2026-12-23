@@ -6,17 +6,22 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.stylesphere.config.UploadWebConfig;
 import com.stylesphere.controller.AdminProductImageController;
 import com.stylesphere.dto.ProductResponse;
+import com.stylesphere.entity.Product;
 import com.stylesphere.entity.Role;
 import com.stylesphere.entity.User;
 import com.stylesphere.exception.GlobalExceptionHandler;
 import com.stylesphere.exception.ResourceNotFoundException;
+import com.stylesphere.repository.ProductRepository;
 import com.stylesphere.repository.UserRepository;
 import com.stylesphere.security.CustomUserDetailsService;
 import com.stylesphere.security.JwtAccessDeniedHandler;
@@ -25,7 +30,10 @@ import com.stylesphere.security.JwtAuthenticationFilter;
 import com.stylesphere.security.JwtService;
 import com.stylesphere.security.SecurityConfig;
 import com.stylesphere.service.ProductImageService;
+import com.stylesphere.service.StorageService;
 import com.stylesphere.service.impl.LocalStorageService;
+import com.stylesphere.service.impl.ProductImageServiceImpl;
+import jakarta.servlet.FilterChain;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,9 +45,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * Tests for POST /api/admin/products/{productId}/image and LocalStorageService validation.
@@ -153,16 +164,51 @@ class ProductImageControllerTest {
     }
 
     @Test
-    void uploadTooBigReturns400() throws Exception {
+    void uploadTooBigReturns413() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "big.png", "image/png", PNG_BYTES);
         when(productImageService.uploadProductImage(eq(10L), any()))
-                .thenThrow(new IllegalArgumentException("Image file must not exceed 5 MB"));
+                .thenThrow(new MaxUploadSizeExceededException(LocalStorageService.MAX_FILE_SIZE_BYTES));
 
         mockMvc.perform(multipart("/api/admin/products/10/image")
                         .file(file)
                         .header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400));
+                .andExpect(status().isPayloadTooLarge())
+                .andExpect(jsonPath("$.status").value(413));
+    }
+
+    @Test
+    void orphanFileIsDeletedWhenProductSaveFails() {
+        ProductRepository productRepo = mock(ProductRepository.class);
+        StorageService storage = mock(StorageService.class);
+        ProductImageServiceImpl service = new ProductImageServiceImpl(productRepo, storage);
+
+        Product product = new Product();
+        product.setId(10L);
+        product.setImageUrl("/uploads/products/old.png");
+
+        MockMultipartFile file = new MockMultipartFile("file", "new.png", "image/png", PNG_BYTES);
+        when(productRepo.findById(10L)).thenReturn(Optional.of(product));
+        when(storage.store(file, "products")).thenReturn("/uploads/products/new-uuid.png");
+        when(productRepo.saveAndFlush(product)).thenThrow(new RuntimeException("DB error"));
+
+        assertThrows(RuntimeException.class, () -> service.uploadProductImage(10L, file));
+        verify(storage).deleteByUrl("/uploads/products/new-uuid.png");
+    }
+
+    @Test
+    void uploadsNoSniffFilterSetsHeader() throws Exception {
+        UploadWebConfig config = new UploadWebConfig("uploads");
+        var filterBean = config.uploadsNoSniffFilter();
+        assertTrue(filterBean.getUrlPatterns().contains("/uploads/*"));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/uploads/products/test.png");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filterBean.getFilter().doFilter(request, response, chain);
+
+        assertEquals("nosniff", response.getHeader("X-Content-Type-Options"));
+        verify(chain).doFilter(request, response);
     }
 
     @Test
@@ -179,8 +225,10 @@ class ProductImageControllerTest {
         Path storedFile = tempDir.resolve(url.substring("/uploads/".length()));
         assertTrue(Files.exists(storedFile));
 
-        // External URL is ignored; local /uploads/ file is deleted
+        // External URL, backslash, and '..' paths are ignored; valid local /uploads/ file is deleted
         storage.deleteByUrl("https://cdn.example.com/photo.png");
+        storage.deleteByUrl("/uploads/products\\..\\secret.png");
+        storage.deleteByUrl("/uploads/../secret.png");
         assertTrue(Files.exists(storedFile));
         storage.deleteByUrl(url);
         assertFalse(Files.exists(storedFile));
@@ -193,11 +241,11 @@ class ProductImageControllerTest {
         MockMultipartFile fakePng = new MockMultipartFile("file", "fake.png", "image/png", "not-a-png".getBytes());
         assertThrows(IllegalArgumentException.class, () -> storage.store(fakePng, "products"));
 
-        // Oversized (> 5 MB) rejected
+        // Oversized (> 5 MB) throws MaxUploadSizeExceededException (mapped to 413)
         byte[] tooBig = new byte[(int) LocalStorageService.MAX_FILE_SIZE_BYTES + 1];
         System.arraycopy(PNG_BYTES, 0, tooBig, 0, PNG_BYTES.length);
         MockMultipartFile bigFile = new MockMultipartFile("file", "big.png", "image/png", tooBig);
-        assertThrows(IllegalArgumentException.class, () -> storage.store(bigFile, "products"));
+        assertThrows(MaxUploadSizeExceededException.class, () -> storage.store(bigFile, "products"));
 
         assertEquals(0, tempDir.resolve("products").toFile().list().length);
     }

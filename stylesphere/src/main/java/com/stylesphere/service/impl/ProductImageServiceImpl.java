@@ -34,7 +34,14 @@ public class ProductImageServiceImpl implements ProductImageService {
         String newImageUrl = storageService.store(file, PRODUCTS_FOLDER);
 
         product.setImageUrl(newImageUrl);
-        Product saved = productRepository.saveAndFlush(product);
+        Product saved;
+        try {
+            saved = productRepository.saveAndFlush(product);
+        } catch (RuntimeException ex) {
+            // Avoid leaving an orphaned file on disk if the DB update fails
+            storageService.deleteByUrl(newImageUrl);
+            throw ex;
+        }
 
         // Delete the old file only if it was stored locally under /uploads/
         if (oldImageUrl != null && oldImageUrl.startsWith(LocalStorageService.LOCAL_URL_PREFIX)) {
