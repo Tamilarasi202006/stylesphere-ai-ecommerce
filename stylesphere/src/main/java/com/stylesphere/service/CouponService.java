@@ -11,7 +11,7 @@ import java.util.List;
  */
 public interface CouponService {
 
-    CouponPreviewResponse validateCoupon(CouponValidateRequest request);
+    CouponPreviewResponse validateCoupon(String userEmail, CouponValidateRequest request);
 
     CouponResponse createCoupon(CouponRequest request);
 

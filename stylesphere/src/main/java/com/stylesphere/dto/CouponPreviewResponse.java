@@ -1,15 +1,15 @@
 package com.stylesphere.dto;
 
-import com.stylesphere.entity.DiscountType;
 import java.math.BigDecimal;
 
 /**
- * Preview result showing the calculated discount and final payable amount for a valid coupon.
+ * Read-only preview result for POST /api/coupons/validate using the caller's server-side cart subtotal.
  */
 public record CouponPreviewResponse(
         String code,
-        DiscountType discountType,
-        BigDecimal originalAmount,
+        BigDecimal subtotal,
         BigDecimal discountAmount,
-        BigDecimal finalAmount
+        BigDecimal totalAfterDiscount,
+        boolean valid,
+        String message
 ) {}

@@ -29,6 +29,7 @@ import com.stylesphere.security.JwtAuthenticationEntryPoint;
 import com.stylesphere.security.JwtAuthenticationFilter;
 import com.stylesphere.security.JwtService;
 import com.stylesphere.security.SecurityConfig;
+import com.stylesphere.service.CartService;
 import com.stylesphere.service.CouponCalculator;
 import com.stylesphere.service.CouponService;
 import com.stylesphere.service.impl.CouponServiceImpl;
@@ -199,7 +200,8 @@ class AdminCouponControllerTest {
     @Test
     void createFixedCouponDefaultsMissingMinOrderAmountAndActive() throws Exception {
         CouponRepository repo = mock(CouponRepository.class);
-        CouponServiceImpl realService = new CouponServiceImpl(repo, new CouponCalculator());
+        CartService cartService = mock(CartService.class);
+        CouponServiceImpl realService = new CouponServiceImpl(repo, new CouponCalculator(), cartService);
         when(repo.existsByCode("FLAT5000")).thenReturn(false);
         when(repo.saveAndFlush(any(Coupon.class))).thenAnswer(inv -> {
             Coupon c = inv.getArgument(0);
@@ -235,7 +237,8 @@ class AdminCouponControllerTest {
     @Test
     void createFixedCouponWithMaxDiscountAmountReturns400() throws Exception {
         CouponRepository repo = mock(CouponRepository.class);
-        CouponServiceImpl realService = new CouponServiceImpl(repo, new CouponCalculator());
+        CartService cartService = mock(CartService.class);
+        CouponServiceImpl realService = new CouponServiceImpl(repo, new CouponCalculator(), cartService);
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () ->
                 realService.createCoupon(new CouponRequest(

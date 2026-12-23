@@ -1,5 +1,6 @@
 package com.stylesphere.service.impl;
 
+import com.stylesphere.dto.CartResponse;
 import com.stylesphere.dto.CouponPreviewResponse;
 import com.stylesphere.dto.CouponRequest;
 import com.stylesphere.dto.CouponResponse;
@@ -9,6 +10,7 @@ import com.stylesphere.entity.DiscountType;
 import com.stylesphere.exception.ConflictException;
 import com.stylesphere.exception.ResourceNotFoundException;
 import com.stylesphere.repository.CouponRepository;
+import com.stylesphere.service.CartService;
 import com.stylesphere.service.CouponCalculator;
 import com.stylesphere.service.CouponService;
 import java.math.BigDecimal;
@@ -31,26 +33,53 @@ public class CouponServiceImpl implements CouponService {
 
     private final CouponRepository couponRepository;
     private final CouponCalculator couponCalculator;
+    private final CartService cartService;
 
     @Override
-    public CouponPreviewResponse validateCoupon(CouponValidateRequest request) {
+    public CouponPreviewResponse validateCoupon(String userEmail, CouponValidateRequest request) {
         String code = couponCalculator.normalizeCode(request.code());
+        CartResponse cart = cartService.getCart(userEmail);
+
+        if (cart.items() == null || cart.items().isEmpty()) {
+            BigDecimal zero = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            return new CouponPreviewResponse(
+                    code,
+                    zero,
+                    zero,
+                    zero,
+                    false,
+                    "Your cart is empty");
+        }
+
+        // Read-only lookup: never lock the coupon row and never increment used_count here
         Coupon coupon = couponRepository.findByCode(code)
                 .orElseThrow(() -> new ResourceNotFoundException("Coupon not found with code: " + code));
 
-        BigDecimal originalAmount = request.orderAmount().setScale(2, RoundingMode.HALF_UP);
-        couponCalculator.validateEligibility(coupon, originalAmount, LocalDateTime.now());
+        BigDecimal subtotal = cart.cartTotal().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal zero = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
-        BigDecimal discountAmount = couponCalculator.calculateDiscount(coupon, originalAmount);
-        BigDecimal finalAmount = couponCalculator.calculateFinalAmount(originalAmount, discountAmount);
+        try {
+            couponCalculator.validateEligibility(coupon, subtotal, LocalDateTime.now());
+        } catch (ConflictException ex) {
+            return new CouponPreviewResponse(
+                    coupon.getCode(),
+                    subtotal,
+                    zero,
+                    subtotal,
+                    false,
+                    ex.getMessage());
+        }
+
+        BigDecimal discountAmount = couponCalculator.calculateDiscount(coupon, subtotal);
+        BigDecimal totalAfterDiscount = couponCalculator.calculateFinalAmount(subtotal, discountAmount);
 
         return new CouponPreviewResponse(
                 coupon.getCode(),
-                coupon.getDiscountType(),
-                originalAmount,
+                subtotal,
                 discountAmount,
-                finalAmount
-        );
+                totalAfterDiscount,
+                true,
+                "Coupon applied successfully");
     }
 
     @Override
