@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.schemas import (
+    AlternativesRequest,
+    AlternativesResponse,
     BudgetPlanRequest,
     BudgetPlanResponse,
     OccasionPlanRequest,
@@ -12,6 +14,7 @@ from app.models.schemas import (
     OutfitRecommendRequest,
     OutfitRecommendResponse,
 )
+from app.services.alternatives_service import recommend_alternatives_from_catalog
 from app.services.budget_service import plan_budget_from_catalog
 from app.services.occasion_service import plan_occasion_from_catalog
 from app.services.outfit_service import fetch_catalog, recommend_outfit_from_catalog
@@ -73,4 +76,24 @@ def recommend_budget(
         preferred_color=request.preferredColor,
         preferred_brand=request.preferredBrand,
         occasion=request.occasion,
+    )
+
+
+@router.post("/alternatives", response_model=AlternativesResponse)
+def recommend_alternatives(
+    request: AlternativesRequest,
+    db: Session = Depends(get_db),
+) -> AlternativesResponse:
+    catalog = fetch_catalog(db)
+    original = next((item for item in catalog if item.id == request.productId), None)
+    if original is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Product with id {request.productId} not found",
+        )
+
+    return recommend_alternatives_from_catalog(
+        original=original,
+        catalog=catalog,
+        max_results=request.maxResults,
     )

@@ -124,3 +124,24 @@ class BudgetPlanResponse(BaseModel):
     remainingBudget: Decimal
     savingsAmount: Decimal
     recommendationScore: float
+
+
+class AlternativesRequest(BaseModel):
+    productId: int = Field(..., gt=0, description="ID of the original product")
+    maxResults: int = Field(
+        default=5,
+        ge=1,
+        le=20,
+        description="Maximum number of alternative products to return",
+    )
+
+
+class AlternativeItem(BaseModel):
+    similarityScore: float
+    explanation: str
+    product: ProductItem
+
+
+class AlternativesResponse(BaseModel):
+    originalProduct: ProductItem
+    alternatives: list[AlternativeItem]
