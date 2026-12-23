@@ -1,12 +1,15 @@
 package com.stylesphere.service.impl;
 
 import com.stylesphere.dto.OrderResponse;
+import com.stylesphere.dto.OrderStatusHistoryResponse;
+import com.stylesphere.dto.OrderTrackingResponse;
 import com.stylesphere.dto.PlaceOrderRequest;
 import com.stylesphere.entity.CartItem;
 import com.stylesphere.entity.Coupon;
 import com.stylesphere.entity.Order;
 import com.stylesphere.entity.OrderItem;
 import com.stylesphere.entity.OrderStatus;
+import com.stylesphere.entity.OrderStatusHistory;
 import com.stylesphere.entity.Payment;
 import com.stylesphere.entity.PaymentStatus;
 import com.stylesphere.entity.Product;
@@ -16,6 +19,7 @@ import com.stylesphere.exception.ResourceNotFoundException;
 import com.stylesphere.repository.CartItemRepository;
 import com.stylesphere.repository.CouponRepository;
 import com.stylesphere.repository.OrderRepository;
+import com.stylesphere.repository.OrderStatusHistoryRepository;
 import com.stylesphere.repository.PaymentRepository;
 import com.stylesphere.repository.ProductRepository;
 import com.stylesphere.repository.UserRepository;
@@ -42,6 +46,7 @@ public class OrderServiceImpl implements OrderService {
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
 
     private final OrderRepository orderRepository;
+    private final OrderStatusHistoryRepository orderStatusHistoryRepository;
     private final CartItemRepository cartItemRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
@@ -169,6 +174,27 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
+    public OrderTrackingResponse getOrderTracking(String userEmail, Long orderId, boolean isAdmin) {
+        Order order;
+        if (isAdmin) {
+            order = orderRepository.findById(orderId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
+        } else {
+            User user = getUser(userEmail);
+            order = orderRepository.findByIdAndUserId(orderId, user.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
+        }
+
+        List<OrderStatusHistoryResponse> history = orderStatusHistoryRepository
+                .findByOrderIdOrderByCreatedAtAscIdAsc(order.getId())
+                .stream()
+                .map(OrderStatusHistoryResponse::from)
+                .toList();
+
+        return new OrderTrackingResponse(order.getId(), order.getStatus(), history);
+    }
+
+    @Override
     @Transactional
     public OrderResponse cancelOrder(String userEmail, Long orderId) {
         User user = getUser(userEmail);
@@ -179,11 +205,13 @@ public class OrderServiceImpl implements OrderService {
             throw new ConflictException("Only PLACED or CONFIRMED orders can be cancelled");
         }
 
+        OrderStatus previousStatus = order.getStatus();
         restoreStock(order);
         releaseCouponIfPresent(order.getCouponCode());
         PaymentStatus refundedStatus = refundPaidPaymentIfPresent(order.getId());
         order.setStatus(OrderStatus.CANCELLED);
         Order saved = orderRepository.save(order);
+        recordStatusHistory(saved, previousStatus, OrderStatus.CANCELLED, userEmail, "Cancelled by customer");
         return refundedStatus != null
                 ? OrderResponse.from(saved, refundedStatus)
                 : toOrderResponse(saved);
@@ -198,7 +226,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
-    public OrderResponse updateOrderStatus(Long orderId, OrderStatus status) {
+    public OrderResponse updateOrderStatus(Long orderId, OrderStatus status, String changedByEmail) {
         Order order = orderRepository.findWithDetailsById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
 
@@ -208,6 +236,7 @@ public class OrderServiceImpl implements OrderService {
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new ConflictException("Cancelled order status cannot be changed");
         }
+        OrderStatus previousStatus = order.getStatus();
         PaymentStatus refundedStatus = null;
         if (status == OrderStatus.CANCELLED) {
             restoreStock(order);
@@ -216,9 +245,25 @@ public class OrderServiceImpl implements OrderService {
 
         order.setStatus(status);
         Order saved = orderRepository.save(order);
+        recordStatusHistory(saved, previousStatus, status, changedByEmail, "Updated by admin");
         return refundedStatus != null
                 ? OrderResponse.from(saved, refundedStatus)
                 : toOrderResponse(saved);
+    }
+
+    private void recordStatusHistory(
+            Order order,
+            OrderStatus fromStatus,
+            OrderStatus toStatus,
+            String changedByEmail,
+            String note) {
+        OrderStatusHistory history = new OrderStatusHistory();
+        history.setOrder(order);
+        history.setFromStatus(fromStatus);
+        history.setToStatus(toStatus);
+        history.setChangedBy(changedByEmail);
+        history.setNote(note);
+        orderStatusHistoryRepository.save(history);
     }
 
     private PaymentStatus refundPaidPaymentIfPresent(Long orderId) {

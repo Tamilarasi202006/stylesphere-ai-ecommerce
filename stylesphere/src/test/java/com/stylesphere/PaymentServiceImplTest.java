@@ -25,6 +25,7 @@ import com.stylesphere.exception.PaymentFailedException;
 import com.stylesphere.repository.CartItemRepository;
 import com.stylesphere.repository.CouponRepository;
 import com.stylesphere.repository.OrderRepository;
+import com.stylesphere.repository.OrderStatusHistoryRepository;
 import com.stylesphere.repository.PaymentRepository;
 import com.stylesphere.repository.ProductRepository;
 import com.stylesphere.repository.UserRepository;
@@ -52,6 +53,9 @@ class PaymentServiceImplTest {
 
     @Mock
     private OrderRepository orderRepository;
+
+    @Mock
+    private OrderStatusHistoryRepository orderStatusHistoryRepository;
 
     @Mock
     private PaymentRepository paymentRepository;
@@ -85,6 +89,7 @@ class PaymentServiceImplTest {
 
         orderService = new OrderServiceImpl(
                 orderRepository,
+                orderStatusHistoryRepository,
                 cartItemRepository,
                 productRepository,
                 userRepository,

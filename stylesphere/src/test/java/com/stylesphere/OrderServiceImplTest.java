@@ -13,7 +13,9 @@ import com.stylesphere.entity.CartItem;
 import com.stylesphere.entity.Coupon;
 import com.stylesphere.entity.DiscountType;
 import com.stylesphere.entity.Order;
+import com.stylesphere.entity.OrderItem;
 import com.stylesphere.entity.OrderStatus;
+import com.stylesphere.entity.OrderStatusHistory;
 import com.stylesphere.entity.PaymentMethod;
 import com.stylesphere.entity.Product;
 import com.stylesphere.entity.Role;
@@ -22,6 +24,7 @@ import com.stylesphere.exception.ConflictException;
 import com.stylesphere.repository.CartItemRepository;
 import com.stylesphere.repository.CouponRepository;
 import com.stylesphere.repository.OrderRepository;
+import com.stylesphere.repository.OrderStatusHistoryRepository;
 import com.stylesphere.repository.PaymentRepository;
 import com.stylesphere.repository.ProductRepository;
 import com.stylesphere.repository.UserRepository;
@@ -33,6 +36,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -47,6 +51,9 @@ class OrderServiceImplTest {
 
     @Mock
     private OrderRepository orderRepository;
+
+    @Mock
+    private OrderStatusHistoryRepository orderStatusHistoryRepository;
 
     @Mock
     private CartItemRepository cartItemRepository;
@@ -245,5 +252,41 @@ class OrderServiceImplTest {
 
         orderService.cancelOrder("alice@example.com", 201L);
         verify(couponRepository, never()).findByCodeForUpdate(any());
+    }
+
+    @Test
+    void statusHistoryRecordedOnAdminUpdateAndCustomerCancel() {
+        Order order = new Order();
+        order.setId(300L);
+        order.setUser(user);
+        order.setStatus(OrderStatus.PLACED);
+        order.setTotalAmount(new BigDecimal("180.00"));
+        order.setShippingAddress("221B Baker Street, London");
+        order.setPaymentMethod(PaymentMethod.COD);
+
+        when(orderRepository.findWithDetailsById(300L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        orderService.updateOrderStatus(300L, OrderStatus.CONFIRMED, "admin@example.com");
+
+        ArgumentCaptor<OrderStatusHistory> captor = ArgumentCaptor.forClass(OrderStatusHistory.class);
+        verify(orderStatusHistoryRepository).save(captor.capture());
+        OrderStatusHistory adminHistory = captor.getValue();
+        assertEquals(OrderStatus.PLACED, adminHistory.getFromStatus());
+        assertEquals(OrderStatus.CONFIRMED, adminHistory.getToStatus());
+        assertEquals("admin@example.com", adminHistory.getChangedBy());
+
+        // Customer cancel also writes a history row
+        when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
+        when(orderRepository.findByIdAndUserId(300L, 1L)).thenReturn(Optional.of(order));
+
+        orderService.cancelOrder("alice@example.com", 300L);
+
+        ArgumentCaptor<OrderStatusHistory> allHistoryCaptor = ArgumentCaptor.forClass(OrderStatusHistory.class);
+        verify(orderStatusHistoryRepository, org.mockito.Mockito.times(2)).save(allHistoryCaptor.capture());
+        OrderStatusHistory cancelHistory = allHistoryCaptor.getAllValues().get(1);
+        assertEquals(OrderStatus.CONFIRMED, cancelHistory.getFromStatus());
+        assertEquals(OrderStatus.CANCELLED, cancelHistory.getToStatus());
+        assertEquals("alice@example.com", cancelHistory.getChangedBy());
     }
 }

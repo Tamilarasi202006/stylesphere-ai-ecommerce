@@ -6,6 +6,7 @@ import com.stylesphere.service.OrderService;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -32,8 +33,9 @@ public class AdminOrderController {
     /** PUT /api/admin/orders/{id}/status -> updates an order's status. */
     @PutMapping("/{id}/status")
     public OrderResponse updateStatus(
+            Authentication authentication,
             @PathVariable Long id,
             @Valid @RequestBody UpdateOrderStatusRequest request) {
-        return orderService.updateOrderStatus(id, request.status());
+        return orderService.updateOrderStatus(id, request.status(), authentication.getName());
     }
 }

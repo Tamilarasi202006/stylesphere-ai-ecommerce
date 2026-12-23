@@ -13,6 +13,8 @@ import com.stylesphere.controller.AdminOrderController;
 import com.stylesphere.controller.OrderController;
 import com.stylesphere.dto.OrderItemResponse;
 import com.stylesphere.dto.OrderResponse;
+import com.stylesphere.dto.OrderStatusHistoryResponse;
+import com.stylesphere.dto.OrderTrackingResponse;
 import com.stylesphere.dto.PlaceOrderRequest;
 import com.stylesphere.entity.OrderStatus;
 import com.stylesphere.entity.PaymentMethod;
@@ -223,7 +225,7 @@ class OrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(100));
 
-        when(orderService.updateOrderStatus(100L, OrderStatus.SHIPPED))
+        when(orderService.updateOrderStatus(100L, OrderStatus.SHIPPED, "admin@example.com"))
                 .thenReturn(sampleOrder(100L, OrderStatus.SHIPPED));
 
         mockMvc.perform(put("/api/admin/orders/100/status")
@@ -235,7 +237,44 @@ class OrderControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("SHIPPED"));
 
-        verify(orderService).updateOrderStatus(100L, OrderStatus.SHIPPED);
+        verify(orderService).updateOrderStatus(100L, OrderStatus.SHIPPED, "admin@example.com");
+    }
+
+    @Test
+    void trackingEndpointEnforcesAuthAndOwnership() throws Exception {
+        // 401 without token
+        mockMvc.perform(get("/api/orders/100/tracking"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401));
+
+        // 404 for another user's order
+        when(orderService.getOrderTracking("alice@example.com", 999L, false))
+                .thenThrow(new ResourceNotFoundException("Order", 999L));
+
+        mockMvc.perform(get("/api/orders/999/tracking")
+                        .header("Authorization", "Bearer " + customerToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        // 200 for owner
+        OrderTrackingResponse tracking = new OrderTrackingResponse(
+                100L,
+                OrderStatus.SHIPPED,
+                List.of(new OrderStatusHistoryResponse(
+                        OrderStatus.CONFIRMED,
+                        OrderStatus.SHIPPED,
+                        LocalDateTime.of(2026, 12, 23, 14, 0),
+                        "Updated by admin")));
+        when(orderService.getOrderTracking("alice@example.com", 100L, false)).thenReturn(tracking);
+
+        mockMvc.perform(get("/api/orders/100/tracking")
+                        .header("Authorization", "Bearer " + customerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderId").value(100))
+                .andExpect(jsonPath("$.currentStatus").value("SHIPPED"))
+                .andExpect(jsonPath("$.history[0].fromStatus").value("CONFIRMED"))
+                .andExpect(jsonPath("$.history[0].toStatus").value("SHIPPED"))
+                .andExpect(jsonPath("$.history[0].note").value("Updated by admin"));
     }
 
     private OrderResponse sampleOrder(Long id, OrderStatus status) {

@@ -1,6 +1,7 @@
 package com.stylesphere.controller;
 
 import com.stylesphere.dto.OrderResponse;
+import com.stylesphere.dto.OrderTrackingResponse;
 import com.stylesphere.dto.PlaceOrderRequest;
 import com.stylesphere.service.OrderService;
 import jakarta.validation.Valid;
@@ -46,6 +47,14 @@ public class OrderController {
     @GetMapping("/{id}")
     public OrderResponse getMyOrder(Authentication authentication, @PathVariable Long id) {
         return orderService.getMyOrder(authentication.getName(), id);
+    }
+
+    /** GET /api/orders/{id}/tracking -> returns current status and history (owner or ADMIN; 404 otherwise). */
+    @GetMapping("/{id}/tracking")
+    public OrderTrackingResponse getOrderTracking(Authentication authentication, @PathVariable Long id) {
+        boolean isAdmin = authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        return orderService.getOrderTracking(authentication.getName(), id, isAdmin);
     }
 
     /** POST /api/orders/{id}/cancel -> cancels a PLACED or CONFIRMED order and restores stock. */
