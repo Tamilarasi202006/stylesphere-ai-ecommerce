@@ -17,6 +17,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * Central place that converts exceptions thrown anywhere in the app
@@ -62,6 +63,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiError> illegalArgument(IllegalArgumentException e, HttpServletRequest request) {
         return build(HttpStatus.BAD_REQUEST, e.getMessage(), request);
+    }
+
+    /** 413: uploaded multipart file exceeded the configured maximum size. */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiError> fileTooLarge(MaxUploadSizeExceededException e, HttpServletRequest request) {
+        return build(HttpStatus.PAYLOAD_TOO_LARGE, "Image file must not exceed 5 MB", request);
     }
 
     /** 400: a path or query value has the wrong type, e.g. /api/products/abc. */

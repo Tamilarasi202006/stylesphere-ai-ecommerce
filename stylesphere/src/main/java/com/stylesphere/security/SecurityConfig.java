@@ -45,6 +45,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/**").permitAll()
                         // Public catalog read endpoints
                         .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**").permitAll()
+                        // Public uploaded product images
+                        .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
                         // Authenticated customers may submit, edit, or delete product reviews (must precede admin /api/products/** rules)
                         .requestMatchers(HttpMethod.POST, "/api/products/*/reviews").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/products/*/reviews/**").authenticated()
