@@ -173,3 +173,14 @@ class SmartSearchResponse(BaseModel):
     parsedFilters: ParsedFilters
     totalMatches: int
     results: list[SearchResultItem]
+
+
+class AssistantChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=500, description="User chat message")
+
+
+class AssistantChatResponse(BaseModel):
+    detectedIntent: str
+    assistantReply: str
+    recommendedProducts: list[ProductItem] = []
+    suggestedNextActions: list[str] = []

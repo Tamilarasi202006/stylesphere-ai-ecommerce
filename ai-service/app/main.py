@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.models.schemas import HealthResponse
-from app.routers import recommend
+from app.routers import assistant, recommend
 
 app = FastAPI(
     title="StyleSphere AI Service",
@@ -29,3 +29,4 @@ def health() -> HealthResponse:
 
 
 app.include_router(recommend.router)
+app.include_router(assistant.router)
