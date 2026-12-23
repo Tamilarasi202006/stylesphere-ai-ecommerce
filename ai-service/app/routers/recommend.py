@@ -13,11 +13,14 @@ from app.models.schemas import (
     OccasionPlanResponse,
     OutfitRecommendRequest,
     OutfitRecommendResponse,
+    SmartSearchRequest,
+    SmartSearchResponse,
 )
 from app.services.alternatives_service import recommend_alternatives_from_catalog
 from app.services.budget_service import plan_budget_from_catalog
 from app.services.occasion_service import plan_occasion_from_catalog
 from app.services.outfit_service import fetch_catalog, recommend_outfit_from_catalog
+from app.services.search_service import search_catalog
 
 router = APIRouter(prefix="/recommend", tags=["recommendations"])
 
@@ -97,3 +100,19 @@ def recommend_alternatives(
         catalog=catalog,
         max_results=request.maxResults,
     )
+
+
+@router.post("/search", response_model=SmartSearchResponse)
+def recommend_search(
+    request: SmartSearchRequest,
+    db: Session = Depends(get_db),
+) -> SmartSearchResponse:
+    catalog = fetch_catalog(db)
+    try:
+        return search_catalog(
+            query=request.query,
+            catalog=catalog,
+            max_results=request.maxResults,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

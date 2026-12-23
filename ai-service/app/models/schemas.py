@@ -145,3 +145,31 @@ class AlternativeItem(BaseModel):
 class AlternativesResponse(BaseModel):
     originalProduct: ProductItem
     alternatives: list[AlternativeItem]
+
+
+class SmartSearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=200, description="Natural-language search query")
+    maxResults: int = Field(default=10, ge=1, le=50)
+
+
+class ParsedFilters(BaseModel):
+    color: Optional[str] = None
+    occasion: Optional[str] = None
+    category: Optional[str] = None
+    brand: Optional[str] = None
+    minPrice: Optional[Decimal] = None
+    maxPrice: Optional[Decimal] = None
+    keywords: list[str] = []
+
+
+class SearchResultItem(BaseModel):
+    score: float
+    explanation: str
+    product: ProductItem
+
+
+class SmartSearchResponse(BaseModel):
+    query: str
+    parsedFilters: ParsedFilters
+    totalMatches: int
+    results: list[SearchResultItem]
