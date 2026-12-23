@@ -20,7 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class ProductServiceImpl implements ProductService {
     private static final int MAX_PAGE_SIZE = 50;
-    private static final String ALLOWED_SORTS = "price_asc, price_desc, newest, name_asc, rating_desc";
+    private static final String ALLOWED_SORTS =
+            "newest, oldest, price_asc, price_desc, rating_desc, name_asc, name_desc";
 
     private final ProductRepository products;
     private final CategoryRepository categories;
@@ -88,6 +89,8 @@ public class ProductServiceImpl implements ProductService {
             case "price_asc" -> Sort.by(Sort.Order.asc("price"), Sort.Order.asc("id"));
             case "price_desc" -> Sort.by(Sort.Order.desc("price"), Sort.Order.desc("id"));
             case "name_asc" -> Sort.by(Sort.Order.asc("name"), Sort.Order.asc("id"));
+            case "name_desc" -> Sort.by(Sort.Order.desc("name"), Sort.Order.desc("id"));
+            case "oldest" -> Sort.by(Sort.Order.asc("createdAt"), Sort.Order.asc("id"));
             case "newest" -> Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
             default -> throw new IllegalArgumentException(
                     "Invalid sort value '" + sortKey + "'. Allowed values: " + ALLOWED_SORTS);

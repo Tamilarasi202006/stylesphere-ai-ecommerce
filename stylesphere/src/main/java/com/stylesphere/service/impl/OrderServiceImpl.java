@@ -3,6 +3,7 @@ package com.stylesphere.service.impl;
 import com.stylesphere.dto.OrderResponse;
 import com.stylesphere.dto.PlaceOrderRequest;
 import com.stylesphere.entity.CartItem;
+import com.stylesphere.entity.Coupon;
 import com.stylesphere.entity.Order;
 import com.stylesphere.entity.OrderItem;
 import com.stylesphere.entity.OrderStatus;
@@ -13,13 +14,16 @@ import com.stylesphere.entity.User;
 import com.stylesphere.exception.ConflictException;
 import com.stylesphere.exception.ResourceNotFoundException;
 import com.stylesphere.repository.CartItemRepository;
+import com.stylesphere.repository.CouponRepository;
 import com.stylesphere.repository.OrderRepository;
 import com.stylesphere.repository.PaymentRepository;
 import com.stylesphere.repository.ProductRepository;
 import com.stylesphere.repository.UserRepository;
+import com.stylesphere.service.CouponCalculator;
 import com.stylesphere.service.OrderService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +46,8 @@ public class OrderServiceImpl implements OrderService {
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
     private final PaymentRepository paymentRepository;
+    private final CouponRepository couponRepository;
+    private final CouponCalculator couponCalculator;
 
     @Override
     @Transactional
@@ -97,11 +103,53 @@ public class OrderServiceImpl implements OrderService {
             totalAmount = totalAmount.add(lineTotal);
         }
 
-        order.setTotalAmount(totalAmount.setScale(2, RoundingMode.HALF_UP));
+        BigDecimal subtotal = totalAmount.setScale(2, RoundingMode.HALF_UP);
+        order.setSubtotalAmount(subtotal);
+        applyCouponIfPresent(order, request.couponCode(), subtotal);
 
         Order saved = orderRepository.saveAndFlush(order);
         cartItemRepository.deleteByUserId(user.getId());
         return OrderResponse.from(saved);
+    }
+
+    private void applyCouponIfPresent(Order order, String rawCouponCode, BigDecimal subtotal) {
+        String normalizedCode = couponCalculator.normalizeCode(rawCouponCode);
+        if (normalizedCode == null) {
+            order.setDiscountAmount(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+            order.setCouponCode(null);
+            order.setTotalAmount(subtotal);
+            return;
+        }
+
+        // Lock coupon row so concurrent orders cannot exceed usageLimit
+        Coupon coupon = couponRepository.findByCodeForUpdate(normalizedCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Coupon not found with code: " + normalizedCode));
+
+        couponCalculator.validateEligibility(coupon, subtotal, LocalDateTime.now());
+        BigDecimal discount = couponCalculator.calculateDiscount(coupon, subtotal);
+        BigDecimal finalTotal = couponCalculator.calculateFinalAmount(subtotal, discount);
+
+        int usedCount = coupon.getUsedCount() != null ? coupon.getUsedCount() : 0;
+        coupon.setUsedCount(usedCount + 1);
+        couponRepository.save(coupon);
+
+        order.setDiscountAmount(discount);
+        order.setCouponCode(normalizedCode);
+        order.setTotalAmount(finalTotal);
+    }
+
+    private void releaseCouponIfPresent(String couponCode) {
+        String normalizedCode = couponCalculator.normalizeCode(couponCode);
+        if (normalizedCode == null) {
+            return;
+        }
+
+        // If the coupon row no longer exists, skip silently
+        couponRepository.findByCodeForUpdate(normalizedCode).ifPresent(coupon -> {
+            int usedCount = coupon.getUsedCount() != null ? coupon.getUsedCount() : 0;
+            coupon.setUsedCount(Math.max(0, usedCount - 1));
+            couponRepository.save(coupon);
+        });
     }
 
     @Override
@@ -132,6 +180,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         restoreStock(order);
+        releaseCouponIfPresent(order.getCouponCode());
         PaymentStatus refundedStatus = refundPaidPaymentIfPresent(order.getId());
         order.setStatus(OrderStatus.CANCELLED);
         Order saved = orderRepository.save(order);

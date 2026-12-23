@@ -45,6 +45,15 @@ public class Order {
     @Column(nullable = false, length = 20)
     private OrderStatus status = OrderStatus.PLACED;
 
+    @Column(name = "subtotal_amount", nullable = false)
+    private BigDecimal subtotalAmount;
+
+    @Column(name = "discount_amount", nullable = false)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    @Column(name = "coupon_code", length = 20)
+    private String couponCode;
+
     @Column(name = "total_amount", nullable = false)
     private BigDecimal totalAmount;
 

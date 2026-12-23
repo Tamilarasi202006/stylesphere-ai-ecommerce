@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 import com.stylesphere.dto.OrderResponse;
 import com.stylesphere.dto.PlaceOrderRequest;
 import com.stylesphere.entity.CartItem;
+import com.stylesphere.entity.Coupon;
+import com.stylesphere.entity.DiscountType;
 import com.stylesphere.entity.Order;
 import com.stylesphere.entity.OrderStatus;
 import com.stylesphere.entity.PaymentMethod;
@@ -18,10 +20,12 @@ import com.stylesphere.entity.Role;
 import com.stylesphere.entity.User;
 import com.stylesphere.exception.ConflictException;
 import com.stylesphere.repository.CartItemRepository;
+import com.stylesphere.repository.CouponRepository;
 import com.stylesphere.repository.OrderRepository;
 import com.stylesphere.repository.PaymentRepository;
 import com.stylesphere.repository.ProductRepository;
 import com.stylesphere.repository.UserRepository;
+import com.stylesphere.service.CouponCalculator;
 import com.stylesphere.service.impl.OrderServiceImpl;
 import java.math.BigDecimal;
 import java.util.List;
@@ -31,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
@@ -54,6 +59,12 @@ class OrderServiceImplTest {
 
     @Mock
     private PaymentRepository paymentRepository;
+
+    @Mock
+    private CouponRepository couponRepository;
+
+    @Spy
+    private CouponCalculator couponCalculator = new CouponCalculator();
 
     @InjectMocks
     private OrderServiceImpl orderService;
@@ -153,5 +164,86 @@ class OrderServiceImplTest {
         when(orderRepository.findByIdAndUserId(101L, 1L)).thenReturn(Optional.of(shippedOrder));
 
         assertThrows(ConflictException.class, () -> orderService.cancelOrder("alice@example.com", 101L));
+    }
+
+    @Test
+    void placeOrderWithCouponIncrementsUsedCountAndCancelDecrementsIt() {
+        CartItem cartItem = new CartItem();
+        cartItem.setId(5L);
+        cartItem.setUser(user);
+        cartItem.setProduct(product);
+        cartItem.setQuantity(2); // subtotal = 2 * 90.00 = 180.00
+
+        Coupon coupon = new Coupon();
+        coupon.setId(7L);
+        coupon.setCode("SAVE20");
+        coupon.setDiscountType(DiscountType.PERCENTAGE);
+        coupon.setDiscountValue(new BigDecimal("20.00"));
+        coupon.setUsedCount(0);
+        coupon.setActive(true);
+
+        when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
+        when(cartItemRepository.findByUserIdOrderByIdAsc(1L)).thenReturn(List.of(cartItem));
+        when(productRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(product));
+        when(couponRepository.findByCodeForUpdate("SAVE20")).thenReturn(Optional.of(coupon));
+        when(orderRepository.saveAndFlush(any(Order.class))).thenAnswer(inv -> {
+            Order o = inv.getArgument(0);
+            o.setId(200L);
+            return o;
+        });
+
+        OrderResponse placed = orderService.placeOrder(
+                "alice@example.com",
+                new PlaceOrderRequest("221B Baker Street, London", PaymentMethod.COD, "  save20  "));
+
+        assertEquals(new BigDecimal("180.00"), placed.subtotalAmount());
+        assertEquals(new BigDecimal("36.00"), placed.discountAmount());
+        assertEquals("SAVE20", placed.couponCode());
+        assertEquals(new BigDecimal("144.00"), placed.totalAmount());
+        assertEquals(1, coupon.getUsedCount());
+
+        // Cancel decrements usedCount back to 0
+        Order savedOrder = new Order();
+        savedOrder.setId(200L);
+        savedOrder.setUser(user);
+        savedOrder.setStatus(OrderStatus.PLACED);
+        savedOrder.setSubtotalAmount(new BigDecimal("180.00"));
+        savedOrder.setDiscountAmount(new BigDecimal("36.00"));
+        savedOrder.setCouponCode("SAVE20");
+        savedOrder.setTotalAmount(new BigDecimal("144.00"));
+        savedOrder.setShippingAddress("221B Baker Street, London");
+        savedOrder.setPaymentMethod(PaymentMethod.COD);
+
+        when(orderRepository.findByIdAndUserId(200L, 1L)).thenReturn(Optional.of(savedOrder));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        orderService.cancelOrder("alice@example.com", 200L);
+        assertEquals(0, coupon.getUsedCount());
+
+        // Cancelling a different PLACED order when usedCount is already 0 never goes negative
+        savedOrder.setStatus(OrderStatus.PLACED);
+        orderService.cancelOrder("alice@example.com", 200L);
+        assertEquals(0, coupon.getUsedCount());
+    }
+
+    @Test
+    void cancelOrderWithoutCouponDoesNotTouchCouponRepository() {
+        Order savedOrder = new Order();
+        savedOrder.setId(201L);
+        savedOrder.setUser(user);
+        savedOrder.setStatus(OrderStatus.PLACED);
+        savedOrder.setSubtotalAmount(new BigDecimal("180.00"));
+        savedOrder.setDiscountAmount(BigDecimal.ZERO);
+        savedOrder.setCouponCode(null);
+        savedOrder.setTotalAmount(new BigDecimal("180.00"));
+        savedOrder.setShippingAddress("221B Baker Street, London");
+        savedOrder.setPaymentMethod(PaymentMethod.COD);
+
+        when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
+        when(orderRepository.findByIdAndUserId(201L, 1L)).thenReturn(Optional.of(savedOrder));
+        when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        orderService.cancelOrder("alice@example.com", 201L);
+        verify(couponRepository, never()).findByCodeForUpdate(any());
     }
 }

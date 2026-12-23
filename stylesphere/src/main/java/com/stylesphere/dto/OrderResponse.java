@@ -16,6 +16,9 @@ import java.util.List;
 public record OrderResponse(
         Long id,
         OrderStatus status,
+        BigDecimal subtotalAmount,
+        BigDecimal discountAmount,
+        String couponCode,
         BigDecimal totalAmount,
         String shippingAddress,
         PaymentMethod paymentMethod,
@@ -37,6 +40,9 @@ public record OrderResponse(
         return new OrderResponse(
                 order.getId(),
                 order.getStatus(),
+                order.getSubtotalAmount(),
+                order.getDiscountAmount(),
+                order.getCouponCode(),
                 order.getTotalAmount(),
                 order.getShippingAddress(),
                 order.getPaymentMethod(),

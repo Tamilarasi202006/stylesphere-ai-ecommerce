@@ -23,10 +23,12 @@ import com.stylesphere.entity.User;
 import com.stylesphere.exception.ConflictException;
 import com.stylesphere.exception.PaymentFailedException;
 import com.stylesphere.repository.CartItemRepository;
+import com.stylesphere.repository.CouponRepository;
 import com.stylesphere.repository.OrderRepository;
 import com.stylesphere.repository.PaymentRepository;
 import com.stylesphere.repository.ProductRepository;
 import com.stylesphere.repository.UserRepository;
+import com.stylesphere.service.CouponCalculator;
 import com.stylesphere.service.impl.OrderServiceImpl;
 import com.stylesphere.service.impl.PaymentServiceImpl;
 import com.stylesphere.service.impl.SimulatedPaymentGateway;
@@ -63,6 +65,9 @@ class PaymentServiceImplTest {
     @Mock
     private ProductRepository productRepository;
 
+    @Mock
+    private CouponRepository couponRepository;
+
     private PaymentServiceImpl paymentService;
     private OrderServiceImpl orderService;
 
@@ -83,7 +88,9 @@ class PaymentServiceImplTest {
                 cartItemRepository,
                 productRepository,
                 userRepository,
-                paymentRepository);
+                paymentRepository,
+                couponRepository,
+                new CouponCalculator());
 
         user = new User();
         user.setId(1L);

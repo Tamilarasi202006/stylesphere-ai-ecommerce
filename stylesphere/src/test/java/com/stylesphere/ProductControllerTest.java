@@ -115,17 +115,17 @@ class ProductControllerTest {
 
     @Test
     void invalidSortOrPriceRangeReturns400ApiError() throws Exception {
+        String expectedError =
+                "Invalid sort value 'bogus'. Allowed values: newest, oldest, price_asc, price_desc, rating_desc, name_asc, name_desc";
         when(productService.search(
                 isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
                 eq("bogus"), eq(0), eq(10)))
-                .thenThrow(new IllegalArgumentException(
-                        "Invalid sort value 'bogus'. Allowed values: price_asc, price_desc, newest, name_asc, rating_desc"));
+                .thenThrow(new IllegalArgumentException(expectedError));
 
         mockMvc.perform(get("/api/products").param("sort", "bogus"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message")
-                        .value("Invalid sort value 'bogus'. Allowed values: price_asc, price_desc, newest, name_asc, rating_desc"));
+                .andExpect(jsonPath("$.message").value(expectedError));
 
         when(productService.search(
                 isNull(), isNull(), eq(new BigDecimal("100")), eq(new BigDecimal("20")),
@@ -156,6 +156,9 @@ class ProductControllerTest {
         verify(productRepo).searchProducts(
                 isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), pageableCaptor.capture());
         assertEquals(50, pageableCaptor.getValue().getPageSize());
+
+        service.search(null, null, null, null, null, null, null, "oldest", 0, 10);
+        service.search(null, null, null, null, null, null, null, "name_desc", 0, 10);
 
         when(productRepo.searchProductsOrderByRatingDesc(
                 isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), any(Pageable.class)))

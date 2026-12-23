@@ -16,6 +16,13 @@ public record PlaceOrderRequest(
         String shippingAddress,
 
         @NotNull(message = "Payment method is required.")
-        PaymentMethod paymentMethod
+        PaymentMethod paymentMethod,
+
+        @Size(max = 50, message = "Coupon code must be at most 50 characters.")
+        String couponCode
 ) {
+    /** Keeps existing callers/tests working when no coupon code is provided. */
+    public PlaceOrderRequest(String shippingAddress, PaymentMethod paymentMethod) {
+        this(shippingAddress, paymentMethod, null);
+    }
 }
