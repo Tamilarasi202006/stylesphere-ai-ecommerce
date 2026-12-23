@@ -71,6 +71,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.PAYLOAD_TOO_LARGE, "Image file must not exceed 5 MB", request);
     }
 
+    /** 503: FastAPI AI microservice is unreachable, timed out, or failed. */
+    @ExceptionHandler(AiServiceUnavailableException.class)
+    public ResponseEntity<ApiError> aiServiceUnavailable(
+            AiServiceUnavailableException e, HttpServletRequest request) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), request);
+    }
+
     /** 400: a path or query value has the wrong type, e.g. /api/products/abc. */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiError> wrongType(MethodArgumentTypeMismatchException e, HttpServletRequest request) {
