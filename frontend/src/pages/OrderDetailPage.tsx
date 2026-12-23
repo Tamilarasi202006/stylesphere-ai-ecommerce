@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import axios from 'axios';
-import api from '../lib/api';
+import api, { extractApiErrorMessage } from '../lib/api';
 import { formatDateTime } from '../lib/auth';
+import { paymentService, type PaymentResponse } from '../services/paymentService';
 import OrderStatusBadge from '../components/OrderStatusBadge';
 import type { ApiError, OrderResponse, OrderTrackingResponse } from '../types';
 
@@ -26,6 +27,25 @@ export default function OrderDetailPage() {
   const [tracking, setTracking] = useState<OrderTrackingResponse | null>(null);
   const [trackingLoading, setTrackingLoading] = useState(true);
   const [trackingError, setTrackingError] = useState('');
+
+  const [payment, setPayment] = useState<PaymentResponse | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [paymentAlert, setPaymentAlert] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const loadPayment = useCallback(async () => {
+    if (!id) return;
+    try {
+      const res = await paymentService.getLatestPayment(id);
+      setPayment(res);
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 404) {
+        setPayment(null);
+      }
+    }
+  }, [id]);
 
   const loadTracking = useCallback(async () => {
     if (!id) return;
@@ -68,7 +88,31 @@ export default function OrderDetailPage() {
 
   useEffect(() => {
     void loadTracking();
-  }, [loadTracking]);
+    void loadPayment();
+  }, [loadTracking, loadPayment]);
+
+  const handlePay = async (outcome: 'SUCCESS' | 'FAIL') => {
+    if (!order || paying) return;
+    setPaying(true);
+    setPaymentAlert(null);
+    try {
+      const res = await paymentService.payOrder(order.id, outcome);
+      setPayment(res);
+      setPaymentAlert({
+        type: 'success',
+        message: `Payment succeeded! Ref: ${res.transactionRef}`,
+      });
+      await Promise.all([loadOrder(), loadTracking()]);
+    } catch (err) {
+      setPaymentAlert({
+        type: 'error',
+        message: extractApiErrorMessage(err, 'Payment failed. You can retry payment.'),
+      });
+      await loadPayment();
+    } finally {
+      setPaying(false);
+    }
+  };
 
   useEffect(() => {
     if (initialOrder) {
@@ -241,6 +285,84 @@ export default function OrderDetailPage() {
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Order Tracking Timeline Card */}
+      {!loading && order && (
+        <div className="bg-white rounded-2xl shadow-soft border border-purple-100 p-8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-bold text-gray-900">
+              Payment <span className="text-gold">•</span>
+            </h2>
+            {payment && (
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                  payment.status === 'SUCCESS'
+                    ? 'bg-green-100 text-green-700'
+                    : payment.status === 'FAILED'
+                    ? 'bg-red-100 text-red-700'
+                    : 'bg-purple-100 text-primary'
+                }`}
+              >
+                {payment.status}
+              </span>
+            )}
+          </div>
+
+          {paymentAlert && (
+            <div
+              role="alert"
+              className={
+                paymentAlert.type === 'success'
+                  ? 'rounded-lg bg-green-50 border border-green-200 text-green-700 text-sm px-4 py-3'
+                  : 'rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3'
+              }
+            >
+              {paymentAlert.message}
+            </div>
+          )}
+
+          {payment ? (
+            <div className="text-sm text-gray-600 space-y-1">
+              <p>
+                Amount: <span className="font-semibold text-gray-900">₹{Number(payment.amount).toFixed(2)}</span>
+              </p>
+              <p>
+                Transaction Ref: <span className="font-mono text-gray-800">{payment.transactionRef}</span>
+              </p>
+              {payment.failureReason && (
+                <p className="text-red-600">Reason: {payment.failureReason}</p>
+              )}
+            </div>
+          ) : (
+            <p className="text-sm text-gray-500">No payment recorded yet.</p>
+          )}
+
+          {order.status === 'PLACED' && (
+            <div className="flex flex-wrap gap-3 pt-2">
+              <button
+                type="button"
+                disabled={paying}
+                onClick={() => void handlePay('SUCCESS')}
+                className="px-5 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold hover:bg-purple-700 disabled:opacity-50 transition"
+              >
+                {paying
+                  ? 'Processing...'
+                  : payment?.status === 'FAILED'
+                  ? 'Retry Payment (Success)'
+                  : 'Pay Now (Success)'}
+              </button>
+              <button
+                type="button"
+                disabled={paying}
+                onClick={() => void handlePay('FAIL')}
+                className="px-5 py-2.5 rounded-xl border border-red-300 text-red-600 text-sm font-semibold hover:bg-red-50 disabled:opacity-50 transition"
+              >
+                Simulate Failure
+              </button>
+            </div>
+          )}
         </div>
       )}
 

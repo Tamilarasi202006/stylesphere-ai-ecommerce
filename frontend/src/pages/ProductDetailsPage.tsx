@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
 import api, { extractApiErrorMessage } from '../lib/api';
 import { aiService } from '../services/aiService';
+import { wishlistService } from '../services/wishlistService';
 import AiProductGrid, { type AiDisplayCard } from '../components/ai/AiProductGrid';
 import type { ApiError, Product, ProductReviewsResponse } from '../types';
 
@@ -23,10 +24,28 @@ export default function ProductDetailsPage() {
   const [reviewsError, setReviewsError] = useState('');
 
   const [adding, setAdding] = useState(false);
+  const [wishlisting, setWishlisting] = useState(false);
   const [cartAlert, setCartAlert] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  const handleSaveToWishlist = async () => {
+    if (!product || wishlisting) return;
+    setWishlisting(true);
+    setCartAlert(null);
+    try {
+      await wishlistService.addItem(product.id);
+      setCartAlert({ type: 'success', message: 'Saved to your wishlist!' });
+    } catch (err) {
+      setCartAlert({
+        type: 'error',
+        message: extractApiErrorMessage(err, 'Could not save item to wishlist.'),
+      });
+    } finally {
+      setWishlisting(false);
+    }
+  };
 
   const [aiTitle, setAiTitle] = useState('');
   const [aiCards, setAiCards] = useState<AiDisplayCard[]>([]);
@@ -246,6 +265,14 @@ export default function ProductDetailsPage() {
                 className="w-full sm:w-auto px-8 py-3 rounded-xl bg-primary text-white font-semibold hover:bg-purple-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition"
               >
                 {outOfStock ? 'Out of stock' : adding ? 'Adding...' : 'Add to cart'}
+              </button>
+              <button
+                type="button"
+                disabled={wishlisting}
+                onClick={() => void handleSaveToWishlist()}
+                className="px-5 py-3 rounded-xl border border-purple-200 text-gray-700 text-sm font-semibold hover:bg-purple-50 disabled:opacity-50 transition"
+              >
+                {wishlisting ? 'Saving...' : 'Save to Wishlist'}
               </button>
               <button
                 type="button"

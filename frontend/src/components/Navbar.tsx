@@ -37,6 +37,12 @@ export default function Navbar({ isAuthenticated, onAuthChange }: NavbarProps) {
               AI Stylist
             </Link>
             <Link
+              to="/wishlist"
+              className="text-sm font-medium text-gray-700 hover:text-primary transition"
+            >
+              Wishlist
+            </Link>
+            <Link
               to="/cart"
               className="text-sm font-medium text-gray-700 hover:text-primary transition"
             >
