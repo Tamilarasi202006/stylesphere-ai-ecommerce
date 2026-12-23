@@ -41,9 +41,11 @@ def _to_decimal(raw: str) -> Decimal:
 
 def _singular_stem(word: str) -> str:
     w = word.strip().lower()
-    if w.endswith("es") and len(w) > 4:
+    if w.endswith("ies") and len(w) > 4:
+        return w[:-3] + "y"
+    if w.endswith(("ches", "shes", "sses", "xes", "zes")) and len(w) > 4:
         return w[:-2]
-    if w.endswith("s") and len(w) > 3:
+    if w.endswith("s") and not w.endswith("ss") and len(w) > 3:
         return w[:-1]
     return w
 
@@ -182,7 +184,7 @@ def search_catalog(
 
         if filters.brand:
             score += 3.0
-            reasons.append(f"from {product.brand}")
+            reasons.append(f"is from {product.brand}")
 
         if filters.color:
             want_family = get_color_family(filters.color)
@@ -207,7 +209,7 @@ def search_catalog(
 
         if filters.maxPrice is not None or filters.minPrice is not None:
             score += 1.0
-            reasons.append("within requested price range")
+            reasons.append("is within the requested price range")
 
         if not reasons:
             explanation = "Matches your search criteria and is in stock."

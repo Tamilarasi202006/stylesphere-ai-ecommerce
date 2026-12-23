@@ -188,16 +188,16 @@ def test_occasion_endpoint_success_404_and_400_validation():
             )
             assert not_found.status_code == 404
 
+            blank_occasion = client.post(
+                "/recommend/occasion",
+                json={"occasion": "   ", "budget": 5000},
+            )
+            assert blank_occasion.status_code == 400
+
         bad_budget = client.post(
             "/recommend/occasion",
             json={"occasion": "Wedding", "budget": -10},
         )
         assert bad_budget.status_code == 400
-
-        blank_occasion = client.post(
-            "/recommend/occasion",
-            json={"occasion": "   ", "budget": 5000},
-        )
-        assert blank_occasion.status_code == 400
     finally:
         app.dependency_overrides.clear()
